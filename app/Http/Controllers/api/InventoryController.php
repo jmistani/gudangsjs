@@ -471,7 +471,8 @@ class InventoryController extends Controller
                     ->orWhere('code', 'LIKE', "%{$q}%");
             })
             ->orderBy('name')
-            ->limit(20)
+            ->orderBy('id')
+            ->limit(100)
             ->get();
 
         return $this->response->successResponse($items);
