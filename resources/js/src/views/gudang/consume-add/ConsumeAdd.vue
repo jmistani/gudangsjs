@@ -125,7 +125,8 @@
                             <small class="text-muted">Stok: {{ option.in_stock }} {{ option.unit }}</small>
                           </div>
                         </template>
-                        <template #no-options>Masukkan minimal 2 karakter; hasil maksimal 20 barang.</template>
+                        <template #list-footer><li v-if="searchState[item._key] && searchState[item._key].options.length >= 100" class="px-1 py-50 text-muted">100 hasil pertama. Tambahkan kata atau ukuran untuk mempersempit pencarian.</li></template>
+                        <template #no-options>Ketik minimal 2 karakter. Jika barang belum ditemukan, tambahkan kata atau ukuran.</template>
                       </v-select>
                       <div v-if="item.inventory" class="stock-caption">
                         Stok tersedia: <strong>{{ item.in_stock }} {{ item.unit }}</strong>
