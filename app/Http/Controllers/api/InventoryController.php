@@ -45,6 +45,21 @@ class InventoryController extends Controller
      *
      * @return \Illuminate\Http\Response
      */
+    private function applyInventorySearch(Builder $query, string $keyword, bool $includeCode = false): Builder
+    {
+        $tokens = preg_split('/[\s\p{Z}\x{200B}\x{FEFF}]+/u', $keyword, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($tokens as $token) {
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $token).'%';
+            $query->where(function (Builder $match) use ($pattern, $includeCode) {
+                $match->whereRaw("name LIKE ? ESCAPE '!'", [$pattern]);
+                if ($includeCode) {
+                    $match->orWhereRaw("code LIKE ? ESCAPE '!'", [$pattern]);
+                }
+            });
+        }
+        return $query;
+    }
+
     public function index()
     {
         $tagFilter = request('tag') ? request('tag') : "";
@@ -60,7 +75,7 @@ class InventoryController extends Controller
         $namefilter = request('q') ? request('q') : "";
         $orderby = request('sortBy') ? request('sortBy') : 'id';
         $sortdesc = request('sortDesc') == 'true' ? 'desc' : 'asc';
-        $inventory = Inventory::where('name', 'LIKE', '%'. $namefilter . '%')
+        $inventory = $this->applyInventorySearch(Inventory::query(), (string) $namefilter, true)
                     ->where('code', 'LIKE', $bagianFilter . '%');
 
         if($tagFilter != "")
@@ -456,7 +471,7 @@ class InventoryController extends Controller
             return $this->response->successResponse([]);
         }
 
-        $items = Inventory::query()
+        $items = $this->applyInventorySearch(Inventory::query(), $q, true)
             ->select([
                 'id',
                 'code',
@@ -465,11 +480,7 @@ class InventoryController extends Controller
                 'in_stock',
                 'avg_value',
             ])
-            ->where(function ($query) use ($q) {
-                $query
-                    ->where('name', 'LIKE', "%{$q}%")
-                    ->orWhere('code', 'LIKE', "%{$q}%");
-            })
+
             ->orderBy('name')
             ->orderBy('id')
             ->limit(100)
