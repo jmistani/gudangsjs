@@ -192,9 +192,9 @@
                     <tr>
                         <td class="service">{{$index}}</td>
                         <td class="desc">{{$item->stockable->name}}</td>
-                        <td class="unit">Rp. {{number_format($item->price->getamount(), 2)}}</td>
+                        <td class="unit">Rp. {{rtrim(rtrim(number_format($item->price->getamount(), 2, ',', '.'), '0'), ',')}}</td>
                         <td class="qty">{{ rtrim(rtrim(number_format($item->amount, 2, ',', '.'), '0'), ',') }}</td>
-                        <td class="total">Rp. {{number_format($item->total->getAmount(), 2)}}</td>
+                        <td class="total">Rp. {{rtrim(rtrim(number_format($item->total->getAmount(), 2, ',', '.'), '0'), ',')}}</td>
                     </tr>
                     @php($index = $index + 1)
                     @php($total = $total+$item->total->getAmount())
@@ -208,20 +208,20 @@
                     <tr>
                         <td class="service">{{$index}}</td>
                         <td class="desc">{{$item->name}}</td>
-                        <td class="unit">Rp. {{number_format($item->price->getamount(), 2)}}</td>
+                        <td class="unit">Rp. {{rtrim(rtrim(number_format($item->price->getamount(), 2, ',', '.'), '0'), ',')}}</td>
                         <td class="qty">{{ rtrim(rtrim(number_format($item->amount, 2, ',', '.'), '0'), ',') }}</td>
-                        <td class="total">Rp. {{number_format($item->subtotal->getAmount(), 2)}}</td>
+                        <td class="total">Rp. {{rtrim(rtrim(number_format($item->subtotal->getAmount(), 2, ',', '.'), '0'), ',')}}</td>
                     </tr>
                     @php($index = $index + 1)
                     @php($total = $total+$item->subtotal->getAmount())
                 @endforeach
                     <tr>
                         <td colspan="4">SUBTOTAL</td>
-                        <td class="total">Rp. {{number_format($total,2)}}</td>
+                        <td class="total">Rp. {{rtrim(rtrim(number_format($total, 2, ',', '.'), '0'), ',')}}</td>
                     </tr>
                     <tr>
                         <td colspan="4" class="grand total">GRAND TOTAL</td>
-                        <td class="grand total">Rp. {{number_format($total,2)}}</td>
+                        <td class="grand total">Rp. {{rtrim(rtrim(number_format($total, 2, ',', '.'), '0'), ',')}}</td>
                     </tr>
             </tbody>
         </table>
