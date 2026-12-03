@@ -67,7 +67,7 @@
           @endif
           <tr>
             <td>{{ $row->name }}</td>
-            <td class="num">{{ number_format($qty, 2, ',', '.') }}</td>
+            <td class="num">{{ rtrim(rtrim(number_format($qty, 2, ',', '.'), '0'), ',') }}</td>
             <td>{{ $row->unit }}</td>
             <td class="num">Rp {{ number_format(abs((float) $row->price), 2, ',', '.') }}</td>
             <td class="num">Rp {{ number_format($value, 2, ',', '.') }}</td>
