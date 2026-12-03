@@ -215,7 +215,7 @@
                         <td class="service">{{$item->reference->post_date}}</td>
                         <td class="desc">{{$item->stockable->name}}</td>
                         <td class="unit">Rp. {{number_format($item->price->getamount(), 2)}}</td>
-                        <td class="qty">{{$item->amount * -1}}</td>
+                        <td class="qty">{{ rtrim(rtrim(number_format($item->amount * -1, 2, ',', '.'), '0'), ',') }}</td>
                         <td class="total">Rp. {{number_format($item->total->getAmount(), 2) }}</td>
                     </tr>
                     @php($index = $index + 1)
