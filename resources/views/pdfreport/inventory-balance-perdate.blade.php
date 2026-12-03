@@ -87,7 +87,7 @@ footer { margin-top: 20px; padding-top: 9px; border-top: 1px solid #dce3e9; font
     @foreach($items as $row)
     <tr class="detail">
         <td class="center">{{ ++$index }}</td><td>{{ $row->inventoryname }}</td>
-        <td class="num">{{ $row->in_stock }}</td><td class="center">{{ $row->unit }}</td>
+        <td class="num">{{ rtrim(rtrim(number_format($row->in_stock, 2, ',', '.'), '0'), ',') }}</td><td class="center">{{ $row->unit }}</td>
         <td class="num">{{ $money($row->avg_value) }}</td><td class="num">{{ $money($row->stock_value) }}</td>
     </tr>
     @endforeach
