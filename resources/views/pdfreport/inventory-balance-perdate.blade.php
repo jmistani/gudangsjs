@@ -48,7 +48,7 @@ footer { margin-top: 20px; padding-top: 9px; border-top: 1px solid #dce3e9; font
         return is_object($value) && method_exists($value, 'getAmount') ? $value->getAmount() : ($value ?? 0);
     };
     $money = function ($value) use ($amount) {
-        return 'Rp ' . number_format($amount($value), 2, ',', '.');
+        return 'Rp ' . rtrim(rtrim(number_format($amount($value), 2, ',', '.'), '0'), ',');
     };
     $rows = collect($reportData);
     $groups = $rows->groupBy(function ($row) { return $row->groupname ?: 'Tanpa Grup'; });
