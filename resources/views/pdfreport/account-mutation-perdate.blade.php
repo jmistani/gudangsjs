@@ -206,9 +206,9 @@
                         @php($saldo = $saldo + $tr->debit->getamount() - $tr->credit->getamount())
                         <td class="desc">{{date('d-M-y h:m', strtotime($tr->post_date))}}</td>
                         <td class="desc">{{$tr->memo}}</td>
-                        <td class="unit">Rp. {{number_format($tr->debit->getamount(), 2)}}</td>
-                        <td class="unit">Rp. {{number_format($tr->credit->getamount(), 2)}}</td>
-                        <td class="unit">Rp. {{number_format($saldo, 2)}}</td>
+                        <td class="unit">Rp. {{rtrim(rtrim(number_format($tr->debit->getamount(), 2, ',', '.'), '0'), ',')}}</td>
+                        <td class="unit">Rp. {{rtrim(rtrim(number_format($tr->credit->getamount(), 2, ',', '.'), '0'), ',')}}</td>
+                        <td class="unit">Rp. {{rtrim(rtrim(number_format($saldo, 2, ',', '.'), '0'), ',')}}</td>
                     </tr>
                     @php($index = $index + 1)
                     @php($totaldebit = $totaldebit+$tr->debit->getAmount())
@@ -216,7 +216,7 @@
                 @endforeach
                 <tr>
                     <td colspan="4">Saldo</td>
-                    <td class="total">Rp. {{number_format($saldo,2)}}</td>
+                    <td class="total">Rp. {{rtrim(rtrim(number_format($saldo, 2, ',', '.'), '0'), ',')}}</td>
                 </tr>
             </tbody>
         </table>
