@@ -193,7 +193,7 @@
                         <td class="service">{{$index}}</td>
                         <td class="desc">{{$item->stockable->name}}</td>
                         <td class="unit">Rp. {{number_format($item->price->getamount(), 2)}}</td>
-                        <td class="qty">{{$item->amount}}</td>
+                        <td class="qty">{{ rtrim(rtrim(number_format($item->amount, 2, ',', '.'), '0'), ',') }}</td>
                         <td class="total">Rp. {{number_format($item->total->getAmount(), 2)}}</td>
                     </tr>
                     @php($index = $index + 1)
@@ -209,7 +209,7 @@
                         <td class="service">{{$index}}</td>
                         <td class="desc">{{$item->name}}</td>
                         <td class="unit">Rp. {{number_format($item->price->getamount(), 2)}}</td>
-                        <td class="qty">{{$item->amount}}</td>
+                        <td class="qty">{{ rtrim(rtrim(number_format($item->amount, 2, ',', '.'), '0'), ',') }}</td>
                         <td class="total">Rp. {{number_format($item->subtotal->getAmount(), 2)}}</td>
                     </tr>
                     @php($index = $index + 1)
