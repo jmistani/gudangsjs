@@ -69,13 +69,13 @@
             <td>{{ $row->name }}</td>
             <td class="num">{{ rtrim(rtrim(number_format($qty, 2, ',', '.'), '0'), ',') }}</td>
             <td>{{ $row->unit }}</td>
-            <td class="num">Rp {{ number_format(abs((float) $row->price), 2, ',', '.') }}</td>
-            <td class="num">Rp {{ number_format($value, 2, ',', '.') }}</td>
+            <td class="num">Rp {{ rtrim(rtrim(number_format(abs((float) $row->price), 2, ',', '.'), '0'), ',') }}</td>
+            <td class="num">Rp {{ rtrim(rtrim(number_format($value, 2, ',', '.'), '0'), ',') }}</td>
           </tr>
         @empty
           <tr><td colspan="5" class="empty">Tidak ada data pada periode ini.</td></tr>
         @endforelse
-        <tr class="total"><td colspan="4">TOTAL {{ $definition[0] }}</td><td class="num">Rp {{ number_format($sectionTotal, 2, ',', '.') }}</td></tr>
+        <tr class="total"><td colspan="4">TOTAL {{ $definition[0] }}</td><td class="num">Rp {{ rtrim(rtrim(number_format($sectionTotal, 2, ',', '.'), '0'), ',') }}</td></tr>
         </tbody>
       </table></div>
     </section>
