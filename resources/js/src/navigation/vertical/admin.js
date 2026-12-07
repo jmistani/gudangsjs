@@ -36,6 +36,12 @@ export default [{
             action: 'manage',
         },
 
+        {
+            title: 'Kelola Barang Duplikat',
+            route: 'inventory-duplicates',
+            resource: 'user',
+            action: 'manage',
+        },
         // {
         //     title: 'Daftar Barang',
         //     route: 'inventory-list',
