@@ -82,7 +82,37 @@ class InventoryDuplicateController extends Controller
         \Illuminate\Support\Facades\Mail::raw($message, function ($mail) use ($email) {
             $mail->to($email)->subject('OTP Penonaktifan Barang Duplikat');
         });
-        $cache->put($key, ['hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0], 3600);
+        $cache->put($key, ['hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0,'expires_at'=>time()+3600], 3600);
         return response()->json(['message'=>'OTP dikirim ke email admin. Eksekusi belum tersedia.','expires_in'=>3600]);
+    }
+
+    public function verifyApproval(\Illuminate\Http\Request $request)
+    {
+        abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
+        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id','otp'=>'required|digits:6']);
+        $key = 'inventory-duplicate-approval:'.auth()->id();
+        $cache = \Illuminate\Support\Facades\Cache::store();
+        return $cache->lock($key.':verify', 30)->block(5, function () use ($cache, $key, $data) {
+            $approval = $cache->get($key);
+            abort_unless($approval && $approval['main_id'] === (int)$data['main_id'] && $approval['source_id'] === (int)$data['source_id'], 422, 'Persetujuan tidak ditemukan atau sudah kedaluwarsa.');
+            abort_unless(($approval['expires_at'] ?? 0) > time(), 422, 'OTP kedaluwarsa.');
+            if (!\Illuminate\Support\Facades\Hash::check((string)$data['otp'], $approval['hash'])) {
+                $approval['attempts']++;
+                if ($approval['attempts'] >= 3) $cache->forget($key);
+                else $cache->put($key, $approval, max(1, $approval['expires_at'] - time()));
+                abort(422, 'OTP salah. Maksimal tiga percobaan.');
+            }
+            $pair = null;
+            foreach ($this->index()->getData(true)['payload'] as $group) {
+                $items = collect($group['items'])->keyBy('id');
+                if ($items->has($data['main_id']) && $items->has($data['source_id'])) {
+                    $pair = [$items->get($data['main_id']), $items->get($data['source_id'])];
+                    break;
+                }
+            }
+            $cache->forget($key);
+            abort_unless($pair && hash_equals($approval['snapshot'], hash('sha256', json_encode($pair))), 409, 'Data barang berubah. Minta OTP baru.');
+            return response()->json(['message'=>'OTP valid. Uji verifikasi saja; tidak ada barang yang dinonaktifkan.','executed'=>false]);
+        });
     }
 }
