@@ -18,6 +18,17 @@ class InventoryDuplicateController extends Controller
         return response()->json(['payload'=>$rows,'available'=>true]);
     }
 
+    public function auditDetail($id)
+    {
+        abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
+        abort_unless(\Illuminate\Support\Facades\Schema::hasTable('inventory_duplicate_audits'), 404);
+        $row = DB::table('inventory_duplicate_audits')->where('id', $id)->first();
+        abort_unless($row, 404);
+        $snapshot = json_decode($row->before_snapshot, true);
+        unset($row->before_snapshot);
+        return response()->json(['payload'=>$row,'snapshot'=>$snapshot]);
+    }
+
     public function index()
     {
         abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
@@ -116,18 +127,20 @@ class InventoryDuplicateController extends Controller
         abort_unless(filter_var($email, FILTER_VALIDATE_EMAIL), 503, 'Email persetujuan admin belum dikonfigurasi.');
         $key = 'inventory-duplicate-approval:'.auth()->id();
         $cache = \Illuminate\Support\Facades\Cache::store();
-        abort_unless($cache->add($key.':cooldown', true, 60), 429, 'Tunggu 60 detik sebelum meminta kode baru.');
-        $cache->forget($key);
-        $otp = (string) random_int(100000, 999999);
-        $message = "Permintaan ".$action." barang duplikat (belum dieksekusi).\n"
-            ."Barang utama: #".$pair[0]['id']." ".$pair[0]['name']."\n"
-            ."Barang dinonaktifkan: #".$pair[1]['id']." ".$pair[1]['name']."\n"
-            ."Kode OTP: ".$otp."\nBerlaku 1 jam. Jangan bagikan jika tidak menyetujui tindakan ini.";
-        \Illuminate\Support\Facades\Mail::raw($message, function ($mail) use ($email) {
-            $mail->to($email)->subject('OTP Penonaktifan Barang Duplikat');
+        return $cache->lock($key.':verify', 120)->block(5, function () use ($cache, $key, $data, $pair, $email, $action) {
+            abort_unless($cache->add($key.':cooldown', true, 60), 429, 'Tunggu 60 detik sebelum meminta kode baru.');
+            $cache->forget($key);
+            $otp = (string) random_int(100000, 999999);
+            $message = "Permintaan ".$action." barang duplikat (belum dieksekusi).\n"
+                ."Barang utama: #".$pair[0]['id']." ".$pair[0]['name']."\n"
+                ."Barang dinonaktifkan: #".$pair[1]['id']." ".$pair[1]['name']."\n"
+                ."Kode OTP: ".$otp."\nBerlaku 1 jam. Jangan bagikan jika tidak menyetujui tindakan ini.";
+            \Illuminate\Support\Facades\Mail::raw($message, function ($mail) use ($email) {
+                $mail->to($email)->subject('OTP Penonaktifan Barang Duplikat');
+            });
+            $cache->put($key, ['action'=>$action,'hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0,'expires_at'=>time()+3600], 3600);
+            return response()->json(['message'=>'OTP dikirim ke email admin. Eksekusi belum tersedia.','expires_in'=>3600]);
         });
-        $cache->put($key, ['action'=>$action,'hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0,'expires_at'=>time()+3600], 3600);
-        return response()->json(['message'=>'OTP dikirim ke email admin. Eksekusi belum tersedia.','expires_in'=>3600]);
     }
 
     public function verifyApproval(\Illuminate\Http\Request $request)
@@ -136,7 +149,7 @@ class InventoryDuplicateController extends Controller
         $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id','otp'=>'required|digits:6','action'=>'sometimes|in:soft_delete,merge']);
         $key = 'inventory-duplicate-approval:'.auth()->id();
         $cache = \Illuminate\Support\Facades\Cache::store();
-        return $cache->lock($key.':verify', 30)->block(5, function () use ($cache, $key, $data) {
+        return $cache->lock($key.':verify', 120)->block(5, function () use ($cache, $key, $data) {
             $approval = $cache->get($key);
             abort_unless($approval && ($approval['action'] ?? 'soft_delete') === ($data['action'] ?? 'soft_delete') && $approval['main_id'] === (int)$data['main_id'] && $approval['source_id'] === (int)$data['source_id'], 422, 'Persetujuan tidak ditemukan atau sudah kedaluwarsa.');
             abort_unless(($approval['expires_at'] ?? 0) > time(), 422, 'OTP kedaluwarsa.');
