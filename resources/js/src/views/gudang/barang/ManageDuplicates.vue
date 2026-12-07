@@ -3,7 +3,7 @@
     <b-card>
       <h4>Kelola Barang Duplikat</h4>
       <p class="text-muted">Pemeriksaan nama barang tanpa membedakan kapitalisasi dan spasi. Belum ada perubahan data.</p>
-      <b-button variant="outline-primary" :disabled="loading" @click="load">Refresh</b-button>
+      <b-button variant="outline-primary" :disabled="loading || busy" @click="load">Refresh</b-button>
       <b-form-input v-model="query" class="mt-1" placeholder="Cari nama, kode atau ID barang" />
       <b-alert v-if="error" show variant="danger" class="mt-1">{{ error }}</b-alert>
       <p v-if="loading" class="mt-1">Memuat data...</p>
@@ -31,6 +31,15 @@
       </select>
       <p class="mt-1 mb-0">ID dipertahankan: {{ selected[group.normalized_name] }} | ID kandidat digabung: {{ group.items.filter(i => i.id !== selected[group.normalized_name]).map(i => i.id).join(', ') }} | Harga rata-rata simulasi: {{ group.compatible_units && Number(group.total_qty) > 0 ? 'Rp ' + number(Number(group.total_value) / Number(group.total_qty)) : 'Perlu pemeriksaan' }}</p>
       <small class="text-muted">Simulasi saja. Belum merupakan persetujuan penggabungan.</small>
+      <div v-for="item in group.items.filter(i => i.empty_candidate && i.id !== selected[group.normalized_name])" :key="'otp-'+item.id" class="mt-1">
+        <b-button :disabled="busy || loading || !group.compatible_units || !group.compatible_groups" variant="outline-warning" @click="requestOtp(group,item)">Uji OTP ID {{ item.id }}</b-button>
+      </div>
+      <div v-if="approval && approval.group === group.normalized_name" class="mt-1">
+        <p>Uji OTP: #{{ approval.source_id }} → #{{ approval.main_id }}. Tidak mengubah data.</p>
+        <b-form-input v-model.trim="otp" maxlength="6" inputmode="numeric" placeholder="Kode OTP 6 digit" />
+        <b-button class="mt-1" :disabled="busy || otp.length !== 6" @click="verifyOtp">Verifikasi OTP (uji)</b-button>
+      </div>
+      <b-alert v-if="notice && notice.group === group.normalized_name" show :variant="notice.variant" class="mt-1">{{ notice.message }}</b-alert>
     </b-card>
   </section>
 </template>
@@ -39,7 +48,7 @@ import axios from '@axios'
 import { BCard, BButton, BFormInput, BAlert } from 'bootstrap-vue'
 export default {
   components: { BCard, BButton, BFormInput, BAlert },
-  data() { return { groups: [], selected: {}, query: '', loading: false, error: '' } },
+  data() { return { groups: [], selected: {}, query: '', loading: false, error: '', busy: false, approval: null, otp: '', notice: null } },
   computed: {
     recordCount() { return this.groups.reduce((n,g) => n + g.items.length, 0) },
     filtered() {
@@ -50,8 +59,29 @@ export default {
   created() { this.load() },
   methods: {
     number(v) { return Number(v).toLocaleString('id-ID', {maximumFractionDigits:2}) },
+    async requestOtp(group,item) {
+      this.busy = true; this.approval = null; this.otp = ''; this.notice = null
+      const payload = {main_id: this.selected[group.normalized_name], source_id: item.id}
+      try {
+        const r = await axios.post('admin/inventory-duplicates/approval',payload)
+        this.approval = {...payload,group:group.normalized_name}
+        this.notice = {group:group.normalized_name,variant:'success',message:r.data.message}
+      } catch(e) { this.notice = {group:group.normalized_name,variant:'danger',message:(e.response && e.response.data && e.response.data.message) || 'Gagal meminta OTP.'} }
+      finally { this.busy = false }
+    },
+    async verifyOtp() {
+      const a = this.approval
+      if (!a || this.busy) return
+      this.busy = true
+      try {
+        const r = await axios.post('admin/inventory-duplicates/verify',{main_id:a.main_id,source_id:a.source_id,otp:this.otp})
+        this.notice = {group:a.group,variant:'success',message:r.data.message}
+        this.approval = null; this.otp = ''
+      } catch(e) { this.notice = {group:a.group,variant:'danger',message:(e.response && e.response.data && e.response.data.message) || 'Verifikasi gagal.'} }
+      finally { this.busy = false }
+    },
     async load() {
-      this.loading = true; this.error = ''; this.groups = []; this.selected = {}
+      this.approval = null; this.otp = ''; this.notice = null; this.loading = true; this.error = ''; this.groups = []; this.selected = {}
       try {
         const r = await axios.get('admin/inventory-duplicates')
         this.groups = r.data.payload
