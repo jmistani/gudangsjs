@@ -1,0 +1,64 @@
+<template>
+  <section>
+    <b-card>
+      <h4>Kelola Barang Duplikat</h4>
+      <p class="text-muted">Pemeriksaan nama barang tanpa membedakan kapitalisasi dan spasi. Belum ada perubahan data.</p>
+      <b-button variant="outline-primary" :disabled="loading" @click="load">Refresh</b-button>
+      <b-form-input v-model="query" class="mt-1" placeholder="Cari nama, kode atau ID barang" />
+      <b-alert v-if="error" show variant="danger" class="mt-1">{{ error }}</b-alert>
+      <p v-if="loading" class="mt-1">Memuat data...</p>
+      <p v-else class="mt-1">{{ groups.length }} kelompok / {{ recordCount }} record</p>
+    </b-card>
+    <b-card v-for="group in filtered" :key="group.normalized_name">
+      <h5>{{ group.items[0].name }}</h5>
+      <p>Stok gabungan: {{ number(group.total_qty) }} | Nilai: Rp {{ number(group.total_value) }}</p>
+      <b-alert v-if="!group.compatible_units || !group.compatible_groups" show variant="warning">Satuan atau grup berbeda. Perlu pemeriksaan.</b-alert>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <thead><tr><th>ID / Barang</th><th>Stok</th><th>Harga rata-rata</th><th>Nilai stok</th><th>Mutasi aktif / arsip</th><th>Akun</th><th>Status</th></tr></thead>
+          <tbody><tr v-for="item in group.items" :key="item.id">
+            <td><router-link :to="{name:'inventory-view',params:{id:item.id}}">#{{ item.id }} — {{ item.name }}</router-link><small class="d-block">{{ item.code }}</small></td>
+            <td>{{ number(item.in_stock) }} {{ item.unit }}</td><td>Rp {{ number(item.avg_value) }}</td><td>Rp {{ number(item.stock_value) }}</td>
+            <td>{{ item.active_count }} / {{ item.archive_count }}</td>
+            <td><div v-for="account in item.accounts" :key="account.id">{{ account.code }}: Rp {{ number(account.balance) }}</div><span v-if="!item.accounts.length">Tidak ada</span></td>
+            <td><span :class="item.reconciled ? 'text-success' : 'text-danger'">{{ item.reconciled ? 'Saldo cocok' : 'Saldo berbeda' }}</span><small class="d-block">{{ item.empty_candidate ? 'Kandidat barang kosong' : 'Perlu pemeriksaan' }}</small></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <label class="mt-1">Simulasi ID barang utama</label>
+      <select v-model="selected[group.normalized_name]" class="form-control">
+        <option v-for="item in group.items" :key="item.id" :value="item.id">#{{ item.id }} — {{ item.name }}</option>
+      </select>
+      <p class="mt-1 mb-0">ID dipertahankan: {{ selected[group.normalized_name] }} | ID kandidat digabung: {{ group.items.filter(i => i.id !== selected[group.normalized_name]).map(i => i.id).join(', ') }} | Harga rata-rata simulasi: {{ group.compatible_units && Number(group.total_qty) > 0 ? 'Rp ' + number(Number(group.total_value) / Number(group.total_qty)) : 'Perlu pemeriksaan' }}</p>
+      <small class="text-muted">Simulasi saja. Belum merupakan persetujuan penggabungan.</small>
+    </b-card>
+  </section>
+</template>
+<script>
+import axios from '@axios'
+import { BCard, BButton, BFormInput, BAlert } from 'bootstrap-vue'
+export default {
+  components: { BCard, BButton, BFormInput, BAlert },
+  data() { return { groups: [], selected: {}, query: '', loading: false, error: '' } },
+  computed: {
+    recordCount() { return this.groups.reduce((n,g) => n + g.items.length, 0) },
+    filtered() {
+      const q = this.query.toLowerCase().replace(/\s/g, '')
+      return this.groups.filter(g => g.items.some(i => [i.name,i.code,String(i.id)].some(v => String(v || '').toLowerCase().replace(/\s/g,'').includes(q))))
+    },
+  },
+  created() { this.load() },
+  methods: {
+    number(v) { return Number(v).toLocaleString('id-ID', {maximumFractionDigits:2}) },
+    async load() {
+      this.loading = true; this.error = ''; this.groups = []; this.selected = {}
+      try {
+        const r = await axios.get('admin/inventory-duplicates')
+        this.groups = r.data.payload
+        this.groups.forEach(g => this.$set(this.selected,g.normalized_name,(g.items.find(i => !i.empty_candidate) || g.items[0]).id))
+      } catch(e) { this.error = (e.response && e.response.data && e.response.data.message) || 'Gagal memuat data.' }
+      finally { this.loading = false }
+    },
+  },
+}
+</script>
