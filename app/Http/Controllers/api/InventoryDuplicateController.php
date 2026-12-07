@@ -69,7 +69,18 @@ class InventoryDuplicateController extends Controller
 
 
             }
-            $result[] = ['normalized_name'=>$key,'items'=>$items->values(),'total_qty'=>$items->sum('in_stock'),'total_value'=>$items->sum('stock_value'),'compatible_units'=>$items->pluck('unit')->unique()->count() === 1,'compatible_groups'=>$items->pluck('inventory_group_id')->unique()->count() === 1];
+            $ids = $items->pluck('id')->all();
+            $collisions = DB::table('stock_mutations')->where('stockable_type', $type)
+                ->whereIn('stockable_id', $ids)->whereNull('deleted_at')->whereNotNull('journal_head_id')
+                ->select('journal_head_id')->groupBy('journal_head_id')
+                ->havingRaw('COUNT(DISTINCT stockable_id) > 1')->pluck('journal_head_id')->all();
+            $mergeBlockers = [];
+            if ($collisions) $mergeBlockers[] = 'Barang berbeda berada pada jurnal yang sama';
+            if ($items->pluck('unit')->unique()->count() !== 1) $mergeBlockers[] = 'Satuan berbeda';
+            if ($items->pluck('inventory_group_id')->unique()->count() !== 1) $mergeBlockers[] = 'Grup berbeda';
+            if ($items->contains(function ($item) { return !$item->merge_precheck_passed; })) $mergeBlockers[] = 'Pemeriksaan saldo atau akun gagal';
+            if ($items->sum('in_stock') == 0 && $items->sum('stock_value') != 0) $mergeBlockers[] = 'Stok nol dengan nilai tidak nol';
+            $result[] = ['normalized_name'=>$key,'merge_blockers'=>$mergeBlockers,'shared_journal_ids'=>$collisions,'merge_precheck_passed'=>count($mergeBlockers) === 0,'items'=>$items->values(),'total_qty'=>$items->sum('in_stock'),'total_value'=>$items->sum('stock_value'),'compatible_units'=>$items->pluck('unit')->unique()->count() === 1,'compatible_groups'=>$items->pluck('inventory_group_id')->unique()->count() === 1];
         }
         return response()->json(['payload'=>$result,'read_only'=>true]);
     }
