@@ -13,6 +13,12 @@
       <h5>{{ group.items[0].name }}</h5>
       <p>Stok gabungan: {{ number(group.total_qty) }} | Nilai: Rp {{ number(group.total_value) }}</p>
       <b-alert v-if="!group.compatible_units || !group.compatible_groups" show variant="warning">Satuan atau grup berbeda. Perlu pemeriksaan.</b-alert>
+      <b-alert v-if="group.merge_blockers && group.merge_blockers.length" show variant="warning">
+        <strong>Merge belum memenuhi pemeriksaan awal:</strong>
+        <ul class="mb-0"><li v-for="reason in group.merge_blockers" :key="reason">{{ reason }}</li></ul>
+        <small v-if="group.shared_journal_ids && group.shared_journal_ids.length">ID jurnal terkait: {{ group.shared_journal_ids.join(', ') }}</small>
+      </b-alert>
+      <b-alert v-else-if="group.merge_precheck_passed" show variant="info">Pemeriksaan awal merge lulus. Eksekusi merge belum tersedia.</b-alert>
       <div class="table-responsive">
         <table class="table table-sm">
           <thead><tr><th>ID / Barang</th><th>Stok</th><th>Harga rata-rata</th><th>Nilai stok</th><th>Mutasi aktif / arsip</th><th>Akun</th><th>Status</th></tr></thead>
@@ -21,7 +27,7 @@
             <td>{{ number(item.in_stock) }} {{ item.unit }}</td><td>Rp {{ number(item.avg_value) }}</td><td>Rp {{ number(item.stock_value) }}</td>
             <td>{{ item.active_count }} / {{ item.archive_count }}</td>
             <td><div v-for="account in item.accounts" :key="account.id">{{ account.code }}: Rp {{ number(account.balance) }}</div><span v-if="!item.accounts.length">Tidak ada</span></td>
-            <td><span :class="item.reconciled ? 'text-success' : 'text-danger'">{{ item.reconciled ? 'Saldo cocok' : 'Saldo berbeda' }}</span><small class="d-block">{{ item.empty_candidate ? 'Kandidat barang kosong' : 'Perlu pemeriksaan' }}</small></td>
+            <td><span :class="item.reconciled ? 'text-success' : 'text-danger'">{{ item.reconciled ? 'Saldo cocok' : 'Saldo berbeda' }}</span><small class="d-block">{{ item.empty_candidate ? 'Kandidat barang kosong' : 'Perlu pemeriksaan' }}</small><small v-for="reason in item.merge_blockers || []" :key="reason" class="d-block text-danger">{{ reason }}</small></td>
           </tr></tbody>
         </table>
       </div>
