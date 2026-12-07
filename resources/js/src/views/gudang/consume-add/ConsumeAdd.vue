@@ -116,20 +116,22 @@
                         @input="selected => selectInventory(item, selected)"
                       >
                         <template #selected-option="option">
-                          <span class="selected-item">{{ option.code }} — {{ option.name }}</span>
+                          <span class="selected-item">{{ option.code }} — {{ option.name }} (#{{ option.id }})</span>
                         </template>
                         <template #option="option">
                           <div class="search-result">
                             <strong class="search-code">{{ option.code }}</strong>
                             <span>{{ option.name }}</span>
-                            <small class="text-muted">Stok: {{ option.in_stock }} {{ option.unit }}</small>
+                            <small class="text-muted">Stok: {{ option.in_stock }} {{ option.unit }} · ID {{ option.id }}</small>
                           </div>
                         </template>
                         <template #list-footer><li v-if="searchState[item._key] && searchState[item._key].options.length >= 100" class="px-1 py-50 text-muted">100 hasil pertama. Tambahkan kata atau ukuran untuk mempersempit pencarian.</li></template>
                         <template #no-options>Ketik minimal 2 karakter. Jika barang belum ditemukan, tambahkan kata atau ukuran.</template>
                       </v-select>
                       <div v-if="item.inventory" class="stock-caption">
-                        Stok tersedia: <strong>{{ item.in_stock }} {{ item.unit }}</strong>
+                        <span v-if="item.stockLoading">Memeriksa stok...</span>
+                        <span v-else-if="item.stockError" class="text-danger">{{ item.stockError }} <b-button size="sm" variant="outline-primary" @click="selectInventory(item, item.inventory)">Coba lagi</b-button></span>
+                        <span v-else>Stok tersedia: <strong>{{ item.in_stock }} {{ item.unit }}</strong></span>
                       </div>
                       <small v-if="errors[0]" class="text-danger">{{ errors[0] }}</small>
                     </b-form-group>
@@ -177,7 +179,7 @@
             </div>
             <div class="footer-actions">
               <b-button type="button" variant="outline-secondary" :to="{ name: 'inventory-list' }" :disabled="submitting">Batal</b-button>
-              <b-button type="submit" variant="primary" :disabled="submitting || !validItemCount || invalid">
+              <b-button type="submit" variant="primary" :disabled="submitting || !validItemCount || invalid || consumeData.items.some(item => item.stockLoading || item.stockError)">
                 <b-spinner v-if="submitting" small class="mr-50" />
                 {{ submitting ? 'Menyimpan...' : 'Simpan Pengeluaran' }}
               </b-button>
@@ -198,6 +200,7 @@ import { BForm, BFormGroup, BFormInput, BRow, BCol, BCard, BButton, BSpinner } f
 import vSelect from 'vue-select'
 import flatPickr from 'vue-flatpickr-component'
 import store from '@/store'
+import axios from '@axios'
 import gudangStoreModule from '../gudangStoreModule'
 import ToastificationContent from '@core/components/toastification/ToastificationContent.vue'
 import SidebarAddNewInventory from '../sidebar/SidebarAddNewInventory.vue'
@@ -211,6 +214,8 @@ function blankItem() {
   return {
     _key: nextRowKey++,
     inventory: null,
+    stockLoading: false,
+    stockError: '',
     price: 0,
     qty: 0,
     unit: '',
@@ -326,21 +331,35 @@ export default {
         }
       }, 300))
     },
-    selectInventory(item, selected) {
-      if (!selected) {
-        item.avg_value = { amount: 0, currency: 'IDR' }
-        item.in_stock = 0
-        item.unit = ''
-        item.qty = 0
-        return
-      }
-      const rawValue = selected.avg_value
-      item.avg_value = rawValue && typeof rawValue === 'object'
-        ? { ...rawValue, amount: Number(rawValue.amount) || 0 }
-        : { amount: Number(rawValue) || 0, currency: 'IDR' }
-      item.in_stock = Number(selected.in_stock) || 0
-      item.unit = selected.unit || ''
+    async selectInventory(item, selected) {
+      const version = (item._stockVersion || 0) + 1
+      item._stockVersion = version
+      item.stockLoading = false
+      item.stockError = ''
+      item.avg_value = { amount: 0, currency: 'IDR' }
+      item.in_stock = 0
+      item.unit = ''
       item.qty = 0
+      if (!selected) return
+      item.stockLoading = true
+      try {
+        const response = await axios.get(`inventories-fast/${selected.id}`)
+        if (item._stockVersion !== version) return
+        const fresh = response.data.payload
+        if (!fresh || Number(fresh.id) !== Number(selected.id) || fresh.in_stock == null || fresh.avg_value == null) throw new Error('Invalid inventory')
+        const rawValue = fresh.avg_value
+        const price = Number(typeof rawValue === 'object' ? rawValue.amount : rawValue)
+        const stock = Number(fresh.in_stock)
+        if (!Number.isFinite(price) || !Number.isFinite(stock)) throw new Error('Invalid stock')
+        item.avg_value = { amount: price, currency: 'IDR' }
+        item.in_stock = stock
+        item.unit = fresh.unit || ''
+        item.inventory = { ...selected, ...fresh }
+      } catch (error) {
+        if (item._stockVersion === version) item.stockError = 'Gagal memuat saldo terbaru.'
+      } finally {
+        if (item._stockVersion === version) item.stockLoading = false
+      }
     },
     priceOf(item) {
       const raw = item.avg_value
@@ -363,7 +382,7 @@ export default {
       // Validate again at submit time, including quantity and stock.
       const lines = this.consumeData.items
       if (!lines.length || lines.some(item =>
-        !item.inventory || !(Number(item.qty) > 0) || !String(item.memo || '').trim()
+        !item.inventory || item.stockLoading || item.stockError || !(Number(item.qty) > 0) || !String(item.memo || '').trim()
       )) {
         this.toast('danger', 'Data belum lengkap', 'Pilih barang, isi jumlah, dan keterangan pada setiap baris.')
         return
@@ -383,7 +402,7 @@ export default {
         const payload = {
           ...this.consumeData,
           total: this.total,
-          items: lines.map(({ _key, ...item }) => ({
+          items: lines.map(({ _key, _stockVersion, stockLoading, stockError, ...item }) => ({
             ...item,
             subtotal: this.subtotalOf(item),
           })),
