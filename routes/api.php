@@ -133,6 +133,7 @@ Route::group(['namespace' => 'api', 'middleware' => 'auth:api'], function() {
   Route::get('journals/tickets', 'AccountController@tickets');
   Route::resource('journals', 'AccountController');
 
+  Route::get('admin/inventory-duplicates', 'InventoryDuplicateController@index');
   Route::get('admin/inventory-receives', 'AdminReceiveJournalController@index');
   Route::get('admin/inventory-receives/{id}', 'AdminReceiveJournalController@show');
   Route::post('admin/inventory-receives/{id}/approval', 'AdminReceiveJournalController@requestApproval')->middleware('throttle:5,1');
