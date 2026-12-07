@@ -88,7 +88,8 @@ class InventoryDuplicateController extends Controller
     public function requestApproval(\Illuminate\Http\Request $request)
     {
         abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
-        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id']);
+        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id','action'=>'sometimes|in:soft_delete,merge']);
+        $action = $data['action'] ?? 'soft_delete';
         $groups = $this->index()->getData(true)['payload'];
         $pair = null;
         foreach ($groups as $group) {
@@ -98,7 +99,7 @@ class InventoryDuplicateController extends Controller
                 break;
             }
         }
-        abort_unless($pair && $pair[1]['empty_candidate'] && $pair[0]['reconciled']
+        abort_unless($pair && ($action === 'merge' ? ($group['merge_precheck_passed'] && count($group['items']) === 2) : $pair[1]['empty_candidate']) && $pair[0]['reconciled']
             && $pair[0]['unit'] === $pair[1]['unit']
             && $pair[0]['inventory_group_id'] === $pair[1]['inventory_group_id'], 422, 'Pasangan barang belum memenuhi syarat penonaktifan.');
         $email = config('services.receive_approval.email');
@@ -108,26 +109,26 @@ class InventoryDuplicateController extends Controller
         abort_unless($cache->add($key.':cooldown', true, 60), 429, 'Tunggu 60 detik sebelum meminta kode baru.');
         $cache->forget($key);
         $otp = (string) random_int(100000, 999999);
-        $message = "Permintaan penonaktifan barang duplikat (belum dieksekusi).\n"
+        $message = "Permintaan ".$action." barang duplikat (belum dieksekusi).\n"
             ."Barang utama: #".$pair[0]['id']." ".$pair[0]['name']."\n"
             ."Barang dinonaktifkan: #".$pair[1]['id']." ".$pair[1]['name']."\n"
             ."Kode OTP: ".$otp."\nBerlaku 1 jam. Jangan bagikan jika tidak menyetujui tindakan ini.";
         \Illuminate\Support\Facades\Mail::raw($message, function ($mail) use ($email) {
             $mail->to($email)->subject('OTP Penonaktifan Barang Duplikat');
         });
-        $cache->put($key, ['hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0,'expires_at'=>time()+3600], 3600);
+        $cache->put($key, ['action'=>$action,'hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0,'expires_at'=>time()+3600], 3600);
         return response()->json(['message'=>'OTP dikirim ke email admin. Eksekusi belum tersedia.','expires_in'=>3600]);
     }
 
     public function verifyApproval(\Illuminate\Http\Request $request)
     {
         abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
-        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id','otp'=>'required|digits:6']);
+        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id','otp'=>'required|digits:6','action'=>'sometimes|in:soft_delete,merge']);
         $key = 'inventory-duplicate-approval:'.auth()->id();
         $cache = \Illuminate\Support\Facades\Cache::store();
         return $cache->lock($key.':verify', 30)->block(5, function () use ($cache, $key, $data) {
             $approval = $cache->get($key);
-            abort_unless($approval && $approval['main_id'] === (int)$data['main_id'] && $approval['source_id'] === (int)$data['source_id'], 422, 'Persetujuan tidak ditemukan atau sudah kedaluwarsa.');
+            abort_unless($approval && ($approval['action'] ?? 'soft_delete') === ($data['action'] ?? 'soft_delete') && $approval['main_id'] === (int)$data['main_id'] && $approval['source_id'] === (int)$data['source_id'], 422, 'Persetujuan tidak ditemukan atau sudah kedaluwarsa.');
             abort_unless(($approval['expires_at'] ?? 0) > time(), 422, 'OTP kedaluwarsa.');
             if (!\Illuminate\Support\Facades\Hash::check((string)$data['otp'], $approval['hash'])) {
                 $approval['attempts']++;
@@ -147,6 +148,11 @@ class InventoryDuplicateController extends Controller
             abort_unless($pair && hash_equals($approval['snapshot'], hash('sha256', json_encode($pair))), 409, 'Data barang berubah. Minta OTP baru.');
             if (!app()->environment('local', 'testing') || DB::connection()->getDatabaseName() !== 'gudangsjs_testing') {
                 return response()->json(['message'=>'OTP valid. Uji verifikasi saja; tidak ada barang yang dinonaktifkan.','executed'=>false]);
+            }
+            if (($data['action'] ?? 'soft_delete') === 'merge') {
+                abort_unless($group['merge_precheck_passed'] && count($group['items']) === 2, 409, 'Pemeriksaan merge gagal.');
+                $result = app(\App\Services\InventoryDuplicateMerge::class)->merge((int)$data['main_id'], (int)$data['source_id']);
+                return response()->json(['message'=>'Merge berhasil pada database testing.','executed'=>true,'payload'=>$result]);
             }
             return DB::transaction(function () use ($data, $approval) {
                 $ids = [(int)$data['main_id'], (int)$data['source_id']];
