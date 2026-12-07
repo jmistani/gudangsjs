@@ -120,26 +120,57 @@ class InventoryController extends Controller
      * @param  \Illuminate\Http\Request  $request
      * @return \Illuminate\Http\Response
      */
+    private function inventoryIdentity(string $value): string
+    {
+        return mb_strtoupper(preg_replace('/[\s\p{Z}\x{200B}\x{FEFF}]+/u', '', $value) ?? $value, 'UTF-8');
+    }
+
+    private function assertUniqueInventoryIdentity(string $name, string $code, $currentId = null): void
+    {
+        $nameKey = $this->inventoryIdentity($name);
+        $codeKey = $this->inventoryIdentity($code);
+        if ($nameKey === '' || $codeKey === '') {
+            throw \Illuminate\Validation\ValidationException::withMessages(['name' => ['Nama dan kode barang wajib diisi.']]);
+        }
+        foreach (Inventory::query()->select('id', 'name', 'code')->cursor() as $existing) {
+            if ((string) $existing->id === (string) $currentId) continue;
+            if ($this->inventoryIdentity($existing->name) === $nameKey || $this->inventoryIdentity($existing->code) === $codeKey) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'name' => ['Nama atau kode barang sudah terdaftar: '.$existing->name.' (ID '.$existing->id.'). Gunakan barang yang sudah ada.'],
+                ]);
+            }
+        }
+    }
+
+    private function withInventoryIdentityLock(callable $callback)
+    {
+        $connection = DB::connection();
+        $key = 'inventory-identity:'.sha1($connection->getDatabaseName());
+        $lock = $connection->selectOne('SELECT GET_LOCK(?, 10) AS acquired', [$key], false);
+        if (!$lock || (int) $lock->acquired !== 1) {
+            abort(503, 'Master barang sedang diperbarui. Silakan coba lagi.');
+        }
+        try {
+            return $connection->transaction($callback);
+        } finally {
+            $connection->selectOne('SELECT RELEASE_LOCK(?) AS released', [$key], false);
+        }
+    }
+
     public function store(Request $request)
     {
-        try {
-            DB::beginTransaction();
-            $inventory  = new Inventory;
+        $request->validate(['name' => 'required|string|max:191', 'code' => 'required|string|max:191']);
+        return $this->withInventoryIdentityLock(function () use ($request) {
+            $this->assertUniqueInventoryIdentity($request->name, $request->code);
+            $inventory = new Inventory;
             $inventory->fill($request->all());
             $inventory->save();
-            $group = InventoryGroup::where('name',$request->category)->get()->first();
+            $group = InventoryGroup::where('name', $request->category)->first();
             $inventory->group()->associate($group);
             $inventory->save();
-            $id = $inventory->id;
             $inventory->initAccount('IDR', "Stock ".$inventory->id, 'STOK.'.$inventory->id);
-            DB::commit();
             return $this->response->successResponse($inventory);
-        } catch (Exception $e) {
-            DB::rollback();
-
-            return $this->response->failedResponseException($e);
-        }
-
+        });
     }
 
     public function showa($inventory)
@@ -213,26 +244,18 @@ class InventoryController extends Controller
      */
     public function update(Request $request, $inventory)
     {
-        try {
-            DB::beginTransaction();
+        $request->validate(['name' => 'sometimes|required|string|max:191', 'code' => 'sometimes|required|string|max:191']);
+        return $this->withInventoryIdentityLock(function () use ($request, $inventory) {
             $inventory = Inventory::findOrFail($inventory);
-            if($request['qty']) {
-                array_pop('qty',$request);
+            $name = $request->input('name', $inventory->name);
+            $code = $request->input('code', $inventory->code);
+            if ($name !== $inventory->name || $code !== $inventory->code) {
+                $this->assertUniqueInventoryIdentity($name, $code, $inventory->id);
             }
-            if($request['price']) {
-                array_pop('price',$request);
-            }
-            $inventory->fill($request->all());
+            $inventory->fill($request->except(['qty', 'price']));
             $inventory->save();
-
-            DB::commit();
-
             return $this->response->successResponse($inventory);
-        } catch (Exception $e) {
-            DB::rollback();
-
-            return $this->response->failedResponseException($e);
-        }
+        });
     }
 
     /**
