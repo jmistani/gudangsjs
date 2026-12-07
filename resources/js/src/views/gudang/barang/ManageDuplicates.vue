@@ -10,6 +10,21 @@
       <p v-if="loading" class="mt-1">Memuat data...</p>
       <p v-else class="mt-1">{{ groups.length }} kelompok / {{ recordCount }} record</p>
     </b-card>
+    <b-card>
+      <h5>Riwayat Penggabungan Barang</h5>
+      <b-button variant="outline-primary" :disabled="auditLoading" @click="loadAudits(1)">Muat riwayat</b-button>
+      <b-alert v-if="auditError" show variant="warning" class="mt-1">{{ auditError }}</b-alert>
+      <div v-if="auditPage" class="table-responsive mt-1">
+        <table class="table table-sm">
+          <thead><tr><th>Waktu</th><th>Admin ID</th><th>Tindakan</th><th>ID utama</th><th>ID lama</th></tr></thead>
+          <tbody><tr v-for="entry in auditPage.data" :key="entry.id"><td>{{ entry.created_at }}</td><td>{{ entry.actor_id }}</td><td>{{ entry.action === 'merge_testing' ? 'Merge (testing)' : entry.action === 'soft_delete_empty' ? 'Nonaktifkan barang kosong' : entry.action }}</td><td>{{ entry.main_id }}</td><td>{{ entry.source_id }}</td></tr></tbody>
+        </table>
+        <p v-if="!auditPage.data.length">Belum ada riwayat.</p>
+        <b-button size="sm" :disabled="auditLoading || auditPage.current_page <= 1" @click="loadAudits(auditPage.current_page - 1)">Sebelumnya</b-button>
+        <span class="mx-1">{{ auditPage.current_page }} / {{ auditPage.last_page }}</span>
+        <b-button size="sm" :disabled="auditLoading || auditPage.current_page >= auditPage.last_page" @click="loadAudits(auditPage.current_page + 1)">Berikutnya</b-button>
+      </div>
+    </b-card>
     <b-card v-for="group in filtered" :key="group.normalized_name">
       <h5>{{ group.items[0].name }}</h5>
       <p>Stok gabungan: {{ number(group.total_qty) }} | Nilai: Rp {{ number(group.total_value) }}</p>
@@ -59,7 +74,7 @@ import axios from '@axios'
 import { BCard, BButton, BFormInput, BAlert } from 'bootstrap-vue'
 export default {
   components: { BCard, BButton, BFormInput, BAlert },
-  data() { return { groups: [], selected: {}, query: '', loading: false, error: '', busy: false, approval: null, otp: '', notice: null, resultMessage: '' } },
+  data() { return { groups: [], selected: {}, query: '', loading: false, error: '', busy: false, approval: null, otp: '', notice: null, resultMessage: '', auditPage: null, auditLoading: false, auditError: '' } },
   computed: {
     recordCount() { return this.groups.reduce((n,g) => n + g.items.length, 0) },
     filtered() {
@@ -70,6 +85,15 @@ export default {
   created() { this.load() },
   methods: {
     number(v) { return Number(v).toLocaleString('id-ID', {maximumFractionDigits:2}) },
+    async loadAudits(page) {
+      this.auditLoading = true; this.auditError = ''
+      try {
+        const r = await axios.get('admin/inventory-duplicates/audits', {params:{page}})
+        this.auditPage = r.data.available ? r.data.payload : null
+        if (!r.data.available) this.auditError = 'Tabel audit belum tersedia.'
+      } catch(e) { this.auditError = 'Gagal memuat riwayat audit.' }
+      finally { this.auditLoading = false }
+    },
     async requestOtp(group,item,action) {
       if (this.busy || this.approval) return
       this.busy = true; this.approval = null; this.otp = ''; this.notice = null
@@ -88,7 +112,7 @@ export default {
       try {
         const r = await axios.post('admin/inventory-duplicates/verify',{main_id:a.main_id,source_id:a.source_id,action:a.action,otp:this.otp})
         this.approval = null; this.otp = ''
-        if (r.data.executed) { await this.load(); this.resultMessage = r.data.message }
+        if (r.data.executed) { await this.load(); this.resultMessage = r.data.message; await this.loadAudits(1) }
         else this.notice = {group:a.group,variant:'success',message:r.data.message}
       } catch(e) { this.notice = {group:a.group,variant:'danger',message:(e.response && e.response.data && e.response.data.message) || 'Verifikasi gagal.'} }
       finally { this.busy = false }
