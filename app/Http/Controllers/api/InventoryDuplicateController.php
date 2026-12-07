@@ -33,6 +33,19 @@ class InventoryDuplicateController extends Controller
                 $item->reconciled = (string) $item->in_stock === (string) $totals->qty && (string) $item->stock_value === (string) $totals->value;
                 $item->empty_candidate = (int) $item->in_stock === 0 && (int) $item->stock_value === 0 && (int) $item->avg_value === 0 && $active->count() === 0 && $item->archive_count === 0;
                 $item->accounts = DB::table((new \App\Models\Account)->getTable())->where('morphed_type', $type)->where('morphed_id', $item->id)->select('id','code','balance')->get();
+                $transactions = DB::table((new \App\Models\AccountTransaction)->getTable());
+                $accountIds = $item->accounts->pluck('id')->all();
+                $item->account_transaction_count = (clone $transactions)->whereIn('account_id', $accountIds)->count();
+                $item->journal_reference_count = (clone $transactions)
+                    ->whereIn('ref_class', array_unique([$type, Inventory::class]))
+                    ->where('ref_class_id', $item->id)->count();
+                $item->review_blockers = [];
+                if (!$item->empty_candidate) $item->review_blockers[] = 'Saldo atau riwayat mutasi tidak kosong';
+                if ($item->accounts->count() !== 1) $item->review_blockers[] = 'Jumlah akun persediaan bukan satu';
+                if ($item->accounts->contains(function ($account) { return $account->balance === null || (string) $account->balance !== '0'; })) $item->review_blockers[] = 'Saldo akun tidak nol';
+                if ($item->account_transaction_count || $item->journal_reference_count) $item->review_blockers[] = 'Memiliki transaksi atau referensi jurnal';
+                $item->empty_candidate = count($item->review_blockers) === 0;
+
             }
             $result[] = ['normalized_name'=>$key,'items'=>$items->values(),'total_qty'=>$items->sum('in_stock'),'total_value'=>$items->sum('stock_value'),'compatible_units'=>$items->pluck('unit')->unique()->count() === 1,'compatible_groups'=>$items->pluck('inventory_group_id')->unique()->count() === 1];
         }
