@@ -14,10 +14,17 @@
       <h5>Riwayat Penggabungan Barang</h5>
       <b-button variant="outline-primary" :disabled="auditLoading" @click="loadAudits(1)">Muat riwayat</b-button>
       <b-alert v-if="auditError" show variant="warning" class="mt-1">{{ auditError }}</b-alert>
+      <b-alert v-if="detailError" show variant="warning">{{ detailError }}</b-alert>
+      <div v-if="auditDetail" class="mt-2">
+        <h6>Detail audit #{{ auditDetail.payload.id }}</h6>
+        <b-button size="sm" variant="outline-secondary" @click="auditDetail = null">Tutup</b-button>
+        <p class="mt-1">Snapshot tersimpan (data mentah untuk pemeriksaan teknis).</p>
+        <pre style="max-height: 420px; overflow: auto; white-space: pre-wrap">{{ JSON.stringify(auditDetail.snapshot, null, 2) }}</pre>
+      </div>
       <div v-if="auditPage" class="table-responsive mt-1">
         <table class="table table-sm">
-          <thead><tr><th>Waktu</th><th>Admin ID</th><th>Tindakan</th><th>ID utama</th><th>ID lama</th></tr></thead>
-          <tbody><tr v-for="entry in auditPage.data" :key="entry.id"><td>{{ entry.created_at }}</td><td>{{ entry.actor_id }}</td><td>{{ entry.action === 'merge_testing' ? 'Merge (testing)' : entry.action === 'soft_delete_empty' ? 'Nonaktifkan barang kosong' : entry.action }}</td><td>{{ entry.main_id }}</td><td>{{ entry.source_id }}</td></tr></tbody>
+          <thead><tr><th>Waktu</th><th>Admin ID</th><th>Tindakan</th><th>ID utama</th><th>ID lama</th><th>Detail</th></tr></thead>
+          <tbody><tr v-for="entry in auditPage.data" :key="entry.id"><td>{{ entry.created_at }}</td><td>{{ entry.actor_id }}</td><td>{{ entry.action === 'merge_testing' ? 'Merge (testing)' : entry.action === 'soft_delete_empty' ? 'Nonaktifkan barang kosong' : entry.action }}</td><td>{{ entry.main_id }}</td><td>{{ entry.source_id }}</td><td><b-button size="sm" :disabled="detailLoading" @click="loadAuditDetail(entry.id)">Lihat</b-button></td></tr></tbody>
         </table>
         <p v-if="!auditPage.data.length">Belum ada riwayat.</p>
         <b-button size="sm" :disabled="auditLoading || auditPage.current_page <= 1" @click="loadAudits(auditPage.current_page - 1)">Sebelumnya</b-button>
@@ -74,7 +81,7 @@ import axios from '@axios'
 import { BCard, BButton, BFormInput, BAlert } from 'bootstrap-vue'
 export default {
   components: { BCard, BButton, BFormInput, BAlert },
-  data() { return { groups: [], selected: {}, query: '', loading: false, error: '', busy: false, approval: null, otp: '', notice: null, resultMessage: '', auditPage: null, auditLoading: false, auditError: '' } },
+  data() { return { groups: [], selected: {}, query: '', loading: false, error: '', busy: false, approval: null, otp: '', notice: null, resultMessage: '', auditPage: null, auditLoading: false, auditError: '', auditDetail: null, detailLoading: false, detailError: '' } },
   computed: {
     recordCount() { return this.groups.reduce((n,g) => n + g.items.length, 0) },
     filtered() {
@@ -85,6 +92,14 @@ export default {
   created() { this.load() },
   methods: {
     number(v) { return Number(v).toLocaleString('id-ID', {maximumFractionDigits:2}) },
+    async loadAuditDetail(id) {
+      this.detailLoading = true; this.detailError = ''; this.auditDetail = null
+      try {
+        const r = await axios.get('admin/inventory-duplicates/audits/' + id)
+        this.auditDetail = r.data
+      } catch(e) { this.detailError = 'Gagal memuat detail audit.' }
+      finally { this.detailLoading = false }
+    },
     async loadAudits(page) {
       this.auditLoading = true; this.auditError = ''
       try {
