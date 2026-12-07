@@ -1,4 +1,9 @@
 export default [{
+        path: '/inventory/duplicates',
+        name: 'inventory-duplicates',
+        component: () => import('@/views/gudang/barang/ManageDuplicates.vue'),
+        meta: { requiresAuth: true, pageTitle: 'Kelola Barang Duplikat', resource: 'user', action: 'manage' },
+    }, {
         path: '/admin/users',
         name: 'admin-users',
         component: () =>
