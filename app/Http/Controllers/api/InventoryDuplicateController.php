@@ -45,6 +45,28 @@ class InventoryDuplicateController extends Controller
                 if ($item->accounts->contains(function ($account) { return $account->balance === null || (string) $account->balance !== '0'; })) $item->review_blockers[] = 'Saldo akun tidak nol';
                 if ($item->account_transaction_count || $item->journal_reference_count) $item->review_blockers[] = 'Memiliki transaksi atau referensi jurnal';
                 $item->empty_candidate = count($item->review_blockers) === 0;
+                $item->merge_blockers = [];
+                if (!$item->reconciled) $item->merge_blockers[] = 'Saldo mutasi berbeda';
+                if ($item->accounts->count() !== 1) $item->merge_blockers[] = 'Akun persediaan tidak unik';
+                if ($item->accounts->count() === 1) {
+                    $account = $item->accounts->first();
+                    $ledger = (clone $transactions)->where('account_id', $account->id)
+                        ->selectRaw('COALESCE(SUM(credit),0)-COALESCE(SUM(debit),0) AS net')->first();
+                    $item->ledger_balance = $ledger->net;
+                    if ((string)$ledger->net !== (string)$account->balance || (int)$ledger->net !== -(int)$item->stock_value) {
+                        $item->merge_blockers[] = 'Saldo jurnal, akun dan nilai stok tidak cocok';
+                    }
+                    if ((clone $transactions)->where('account_id', $account->id)
+                        ->where(function ($q) use ($item, $type) {
+                            $q->whereNull('ref_class')->orWhereNull('ref_class_id')
+                              ->orWhereNotIn('ref_class', array_unique([$type, Inventory::class]))
+                              ->orWhere('ref_class_id', '<>', $item->id);
+                        })->exists()) $item->merge_blockers[] = 'Referensi transaksi akun tidak konsisten';
+                }
+                if ((int)$item->in_stock < 0 || (int)$item->stock_value < 0) $item->merge_blockers[] = 'Saldo negatif';
+                if ($item->archive_count > 0) $item->merge_blockers[] = 'Arsip memerlukan pemeriksaan linkage';
+                $item->merge_precheck_passed = count($item->merge_blockers) === 0;
+
 
             }
             $result[] = ['normalized_name'=>$key,'items'=>$items->values(),'total_qty'=>$items->sum('in_stock'),'total_value'=>$items->sum('stock_value'),'compatible_units'=>$items->pluck('unit')->unique()->count() === 1,'compatible_groups'=>$items->pluck('inventory_group_id')->unique()->count() === 1];
