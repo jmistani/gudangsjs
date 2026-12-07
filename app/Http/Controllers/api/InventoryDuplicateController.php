@@ -112,7 +112,38 @@ class InventoryDuplicateController extends Controller
             }
             $cache->forget($key);
             abort_unless($pair && hash_equals($approval['snapshot'], hash('sha256', json_encode($pair))), 409, 'Data barang berubah. Minta OTP baru.');
-            return response()->json(['message'=>'OTP valid. Uji verifikasi saja; tidak ada barang yang dinonaktifkan.','executed'=>false]);
+            if (!app()->environment('local', 'testing') || DB::connection()->getDatabaseName() !== 'gudangsjs_testing') {
+                return response()->json(['message'=>'OTP valid. Uji verifikasi saja; tidak ada barang yang dinonaktifkan.','executed'=>false]);
+            }
+            return DB::transaction(function () use ($data, $approval) {
+                $ids = [(int)$data['main_id'], (int)$data['source_id']];
+                $locked = DB::table('inventories')->whereIn('id', $ids)->whereNull('deleted_at')->orderBy('id')->lockForUpdate()->get();
+                abort_unless($locked->count() === 2, 409, 'Barang sudah berubah.');
+                $pair = null;
+                foreach ($this->index()->getData(true)['payload'] as $group) {
+                    $items = collect($group['items'])->keyBy('id');
+                    if ($items->has($ids[0]) && $items->has($ids[1])) {
+                        $pair = [$items->get($ids[0]), $items->get($ids[1])];
+                        break;
+                    }
+                }
+                abort_unless($pair && $pair[1]['empty_candidate'] && $pair[0]['reconciled']
+                    && $pair[0]['unit'] === $pair[1]['unit']
+                    && $pair[0]['inventory_group_id'] === $pair[1]['inventory_group_id']
+                    && hash_equals($approval['snapshot'], hash('sha256', json_encode($pair))), 409, 'Data berubah atau tidak memenuhi syarat.');
+                $now = now();
+                // Bypass model cascade: no mutation or accounting row is modified.
+                $changed = DB::table('inventories')->where('id', $ids[1])->whereNull('deleted_at')
+                    ->where('in_stock', 0)->where('stock_value', 0)->where('avg_value', 0)
+                    ->update(['deleted_at'=>$now,'updated_at'=>$now]);
+                abort_unless($changed === 1, 409, 'Penonaktifan gagal.');
+                DB::table('inventory_duplicate_audits')->insert([
+                    'actor_id'=>auth()->id(),'main_id'=>$ids[0],'source_id'=>$ids[1],
+                    'action'=>'soft_delete_empty','before_snapshot'=>json_encode($pair, JSON_THROW_ON_ERROR),
+                    'created_at'=>$now,
+                ]);
+                return response()->json(['message'=>'Barang kosong dinonaktifkan pada database testing.','executed'=>true]);
+            });
         });
     }
 }
