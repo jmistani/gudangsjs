@@ -491,9 +491,16 @@ class InventoryController extends Controller
 
     public function consume(Request $request)
     {
+        $request->validate(['items'=>'required|array|min:1','items.*.inventory.id'=>'required|integer|distinct','items.*.qty'=>'required|integer|min:1']);
         try{
             DB::beginTransaction();
             foreach($request['items'] as $item) {
+                $inventory = Inventory::whereKey($item['inventory']['id'])->lockForUpdate()->firstOrFail();
+                if ($item['qty'] > $inventory->in_stock) {
+                    DB::rollBack();
+                    return response()->json(['message'=>'Stok tidak cukup: '.$inventory->name], 422);
+                }
+                $item['avg_value']['amount'] = $inventory->avg_value->getAmount();
                 $journalhead = new JournalHead;
                 $journalhead->post_date = $request['post_date'];
                 $journalhead->code = $request['consume_code'];
@@ -504,7 +511,6 @@ class InventoryController extends Controller
                 $consumeJournal->save();
                 $consumeJournal->journalhead()->save($journalhead);
                 $id = $consumeJournal->id;
-                $inventory = Inventory::where('code',$item['inventory']['code'])->first();
                 $stockMutation = $inventory->subtractStock(
                     Carbon::createFromFormat('d.m.Y',$request['post_date']),
                     $item['qty'],
