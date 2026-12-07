@@ -32,7 +32,7 @@ class InventoryDuplicateController extends Controller
                 $item->mutation_value = $totals->value;
                 $item->reconciled = (string) $item->in_stock === (string) $totals->qty && (string) $item->stock_value === (string) $totals->value;
                 $item->empty_candidate = (int) $item->in_stock === 0 && (int) $item->stock_value === 0 && (int) $item->avg_value === 0 && $active->count() === 0 && $item->archive_count === 0;
-                $item->accounts = DB::table('accounts')->where('morphed_type', $type)->where('morphed_id', $item->id)->select('id','code','balance')->get();
+                $item->accounts = DB::table((new \App\Models\Account)->getTable())->where('morphed_type', $type)->where('morphed_id', $item->id)->select('id','code','balance')->get();
             }
             $result[] = ['normalized_name'=>$key,'items'=>$items->values(),'total_qty'=>$items->sum('in_stock'),'total_value'=>$items->sum('stock_value'),'compatible_units'=>$items->pluck('unit')->unique()->count() === 1,'compatible_groups'=>$items->pluck('inventory_group_id')->unique()->count() === 1];
         }
