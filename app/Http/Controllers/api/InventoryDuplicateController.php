@@ -8,6 +8,16 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryDuplicateController extends Controller
 {
+    public function audits()
+    {
+        abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
+        if (!\Illuminate\Support\Facades\Schema::hasTable('inventory_duplicate_audits')) {
+            return response()->json(['payload'=>[], 'available'=>false]);
+        }
+        $rows = DB::table('inventory_duplicate_audits')->select('id','actor_id','main_id','source_id','action','created_at')->orderByDesc('id')->paginate(25);
+        return response()->json(['payload'=>$rows,'available'=>true]);
+    }
+
     public function index()
     {
         abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
