@@ -51,4 +51,38 @@ class InventoryDuplicateController extends Controller
         }
         return response()->json(['payload'=>$result,'read_only'=>true]);
     }
+
+    public function requestApproval(\Illuminate\Http\Request $request)
+    {
+        abort_unless(auth()->user() && auth()->user()->roles()->whereRaw('LOWER(name) IN (?, ?)', ['super-admin', 'super admin'])->exists(), 403);
+        $data = $request->validate(['main_id'=>'required|integer|min:1','source_id'=>'required|integer|min:1|different:main_id']);
+        $groups = $this->index()->getData(true)['payload'];
+        $pair = null;
+        foreach ($groups as $group) {
+            $items = collect($group['items'])->keyBy('id');
+            if ($items->has($data['main_id']) && $items->has($data['source_id'])) {
+                $pair = [$items->get($data['main_id']), $items->get($data['source_id'])];
+                break;
+            }
+        }
+        abort_unless($pair && $pair[1]['empty_candidate'] && $pair[0]['reconciled']
+            && $pair[0]['unit'] === $pair[1]['unit']
+            && $pair[0]['inventory_group_id'] === $pair[1]['inventory_group_id'], 422, 'Pasangan barang belum memenuhi syarat penonaktifan.');
+        $email = config('services.receive_approval.email');
+        abort_unless(filter_var($email, FILTER_VALIDATE_EMAIL), 503, 'Email persetujuan admin belum dikonfigurasi.');
+        $key = 'inventory-duplicate-approval:'.auth()->id();
+        $cache = \Illuminate\Support\Facades\Cache::store();
+        abort_unless($cache->add($key.':cooldown', true, 60), 429, 'Tunggu 60 detik sebelum meminta kode baru.');
+        $cache->forget($key);
+        $otp = (string) random_int(100000, 999999);
+        $message = "Permintaan penonaktifan barang duplikat (belum dieksekusi).\n"
+            ."Barang utama: #".$pair[0]['id']." ".$pair[0]['name']."\n"
+            ."Barang dinonaktifkan: #".$pair[1]['id']." ".$pair[1]['name']."\n"
+            ."Kode OTP: ".$otp."\nBerlaku 1 jam. Jangan bagikan jika tidak menyetujui tindakan ini.";
+        \Illuminate\Support\Facades\Mail::raw($message, function ($mail) use ($email) {
+            $mail->to($email)->subject('OTP Penonaktifan Barang Duplikat');
+        });
+        $cache->put($key, ['hash'=>\Illuminate\Support\Facades\Hash::make($otp),'main_id'=>(int)$data['main_id'],'source_id'=>(int)$data['source_id'],'snapshot'=>hash('sha256',json_encode($pair)),'attempts'=>0], 3600);
+        return response()->json(['message'=>'OTP dikirim ke email admin. Eksekusi belum tersedia.','expires_in'=>3600]);
+    }
 }
