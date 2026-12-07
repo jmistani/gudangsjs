@@ -135,6 +135,7 @@ Route::group(['namespace' => 'api', 'middleware' => 'auth:api'], function() {
 
   Route::get('admin/inventory-duplicates', 'InventoryDuplicateController@index');
   Route::get('admin/inventory-duplicates/audits', 'InventoryDuplicateController@audits');
+  Route::get('admin/inventory-duplicates/audits/{id}', 'InventoryDuplicateController@auditDetail')->where('id', '[0-9]+');
   Route::post('admin/inventory-duplicates/approval', 'InventoryDuplicateController@requestApproval')->middleware('throttle:5,1');
   Route::post('admin/inventory-duplicates/verify', 'InventoryDuplicateController@verifyApproval')->middleware('throttle:5,1');
   Route::get('admin/inventory-receives', 'AdminReceiveJournalController@index');
